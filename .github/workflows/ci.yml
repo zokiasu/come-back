@@ -17,7 +17,7 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
+    env: &ci-env
       # Nuxt validates server configuration during postinstall and build.
       # Synthetic values keep pull-request CI isolated from production secrets.
       SUPABASE_URL: https://example.supabase.co
@@ -25,26 +25,72 @@ jobs:
       SUPABASE_SECRET_KEY: ci-secret-key
 
     steps:
-      - name: Checkout repository
+      - &checkout
+        name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Setup Node.js
+      - &setup-node
+        name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           cache: npm
 
-      - name: Install dependencies
+      - &install
+        name: Install dependencies
         run: npm ci
 
-      - name: Run quality checks
-        run: npm run check
+      - name: Check formatting and lint
+        run: |
+          npm run format:check
+          npm run lint:check
 
+      - name: Check application and test types
+        run: |
+          npm run typecheck
+          npm run test:typecheck
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: *ci-env
+    steps:
+      - *checkout
+      - *setup-node
+      - *install
+      - name: Run unit tests
+        run: npm run test:run
+
+  browser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: *ci-env
+    steps:
+      - *checkout
+      - *setup-node
+      - *install
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
       - name: Run browser tests
+        id: playwright
         run: npm run test:e2e
 
+      - name: Upload Playwright diagnostics
+        if: failure() && steps.playwright.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-results
+          path: test-results/
+          retention-days: 7
+
+  production-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: *ci-env
+    steps:
+      - *checkout
+      - *setup-node
+      - *install
       - name: Build production bundle
         run: npm run build
