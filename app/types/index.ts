@@ -59,7 +59,6 @@ export type PublicRankingUser = Pick<User, 'id' | 'name' | 'photo_url'>
 
 // Types for the insertions
 export type ArtistInsert = TablesInsert<'artists'>
-export type MusicInsert = TablesInsert<'musics'>
 
 // Types for the updated
 export type ArtistUpdate = TablesUpdate<'artists'>
@@ -90,29 +89,6 @@ export type ReleaseType = Database['public']['Enums']['release_type']
 export type MusicType = Database['public']['Enums']['music_type']
 export type CompanyType =
 	'LABEL' | 'PUBLISHER' | 'DISTRIBUTOR' | 'MANAGER' | 'AGENCY' | 'STUDIO' | 'OTHER'
-
-// Extended types for relations
-export type CompanyArtist = Tables<'artist_companies'> & {
-	company?: Company
-	artist?: Artist
-}
-
-/**
- * Generic type for junction table results from Supabase
- * When selecting with nested relations, Supabase returns objects like:
- * { artist: Artist } or { release: Release }
- */
-export interface JunctionWithArtist {
-	artist: Tables<'artists'> | null
-}
-
-export interface JunctionWithRelease {
-	release: Tables<'releases'> | null
-}
-
-export interface JunctionWithMusic {
-	music: Tables<'musics'> | null
-}
 
 export interface QueryOptions {
 	limit?: number
@@ -149,21 +125,6 @@ export type ArtistMenuItem = {
 	name: string
 	description?: string
 	image: string | null
-}
-
-/**
- * Type for music menu items, compatible with `UInputMenu`
- * Note: intentionally excludes the `type` field to avoid conflicts
- * with `UInputMenu`, which uses `type: 'label' | 'separator' | 'item'`
- */
-export type MusicMenuItem = {
-	id: string
-	label: string
-	name: string
-	description?: string
-	duration?: number | null
-	musicType?: MusicType // Renamed to avoid a conflict with UInputMenu.type
-	artists?: Artist[]
 }
 
 /**
