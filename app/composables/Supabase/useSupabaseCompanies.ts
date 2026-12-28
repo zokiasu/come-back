@@ -134,6 +134,7 @@ export function useSupabaseCompanies() {
 				verified?: boolean
 				search?: string
 				includeUnverified?: boolean
+				manualRetry?: boolean
 			},
 	): Promise<CompaniesPageResponse> => {
 		const limit = options?.limit || 10
@@ -141,6 +142,7 @@ export function useSupabaseCompanies() {
 
 		try {
 			return await $fetch<CompaniesPageResponse>('/api/companies/paginated', {
+				...(options?.manualRetry ? { retry: 0 } : {}),
 				headers:
 					options?.includeUnverified || options?.verified === false
 						? await requireAuthHeadersFromSession()
@@ -157,6 +159,7 @@ export function useSupabaseCompanies() {
 				},
 			})
 		} catch (error) {
+			if (options?.manualRetry) throw error
 			console.error('Erreur lors de la récupération des companies:', error)
 			return {
 				companies: [],

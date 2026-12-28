@@ -178,7 +178,13 @@ export default defineNuxtConfig({
 			],
 		},
 		injectManifest: {
-			globPatterns: ['**/*.{js,css,png,svg,ico,webp,woff2}'],
+			// Nuxt adds build metadata and prerendered payloads. Cache chunks on demand.
+			globPatterns: [
+				'favicon.ico',
+				'icons/*.png',
+				'default.png',
+				'slider-placeholder.webp',
+			],
 		},
 		client: {
 			installPrompt: true,
