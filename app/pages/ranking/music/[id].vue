@@ -177,16 +177,14 @@
 				class="text-cb-tertiary-500 flex items-center justify-center gap-2 py-4 text-xs"
 			>
 				<UIcon name="line-md:loading-twotone-loop" class="size-4 animate-spin" />
-				<p>{{ firstLoad ? 'Loading...' : 'Loading...' }}</p>
+				<p>Loading...</p>
 			</div>
 
 			<div
-				v-if="!loading && musicsList.length > 0 && musicsList.length < totalMusics"
+				v-if="!loading && hasMore && musicsList.length > 0"
 				class="flex justify-center gap-2 py-4"
 			>
-				<UButton color="primary" variant="outline" @click="loadMusics(false)">
-					Load more
-				</UButton>
+				<UButton color="primary" variant="outline" @click="loadNext()">Load more</UButton>
 				<UButton color="neutral" variant="ghost" @click="loadAllMusics">
 					Load all ({{ totalMusics - musicsList.length }} remaining)
 				</UButton>
@@ -194,9 +192,11 @@
 
 			<p
 				v-if="!loading && musicsLoadError"
+				role="alert"
 				class="bg-cb-quaternary-950 w-full rounded p-5 text-center text-sm text-red-300"
 			>
-				{{ musicsLoadError }}
+				Unable to load music.
+				<UButton variant="outline" @click="retry">Retry</UButton>
 			</p>
 
 			<p
@@ -452,14 +452,7 @@
 	const orderDirection = ref<'asc' | 'desc'>('desc')
 
 	// Pagination
-	const currentPage = ref(1)
-	const totalPages = ref(1)
-	const totalMusics = ref(0)
-	const limit = 30
-	const loading = ref(false)
-	const firstLoad = ref(true)
 	const isInitialized = ref(false)
-	const musicsLoadError = ref<string | null>(null)
 	const mvPreview = ref<{ videoId: string; title: string } | null>(null)
 	const isMvPreviewOpen = computed({
 		get: () => Boolean(mvPreview.value),
@@ -469,7 +462,6 @@
 	})
 
 	const artistsList = ref<Artist[]>([])
-	const musicsList = shallowRef<(Music & { artists: { name: string }[] })[]>([])
 
 	const addingMusicId = ref<string | null>(null)
 
@@ -483,8 +475,6 @@
 	const settingsDescription = ref('')
 	const settingsIsPublic = ref(false)
 	const isSavingSettings = ref(false)
-
-	const hasMore = computed(() => currentPage.value <= totalPages.value)
 
 	// Menu options
 	const currentYear = new Date().getFullYear()
@@ -562,21 +552,10 @@
 	}
 
 	// Load musics
-	const loadMusics = async (isFirstCall = false): Promise<void> => {
-		if (loading.value) return
-		loading.value = true
-		musicsLoadError.value = null
 
-		try {
-			if (isFirstCall) {
-				currentPage.value = 1
-				musicsList.value = []
-				firstLoad.value = true
-			} else {
-				firstLoad.value = false
-			}
-
-			const result = await getMusicsByPage(currentPage.value, limit, {
+	const musicFilters = computed(
+		() =>
+			({
 				search: search.value || undefined,
 				artistIds: selectedArtists.value.length > 0 ? selectedArtists.value : undefined,
 				years: selectedYears.value.length > 0 ? selectedYears.value : undefined,
@@ -584,30 +563,31 @@
 				orderBy: 'date',
 				orderDirection: orderDirection.value,
 				ismv: isMv.value === true ? true : undefined,
+			}) as const,
+	)
+	const {
+		items: musicsList,
+		total: totalMusics,
+		loading,
+		failed: musicsLoadError,
+		hasMore,
+		refresh: refreshMusics,
+		loadNext,
+		loadAll: loadAllMusics,
+		retry,
+	} = useCatalogPagination(
+		() => JSON.stringify(musicFilters.value),
+		async (page) => {
+			const result = await getMusicsByPage(page, 30, {
+				...musicFilters.value,
+				manualRetry: true,
 			})
-
-			totalMusics.value = result.total
-			totalPages.value = result.totalPages
-
-			const newMusics = result.musics.map((m) => ({
-				...m,
-				artists: m.artists || [],
-			}))
-
-			if (isFirstCall) {
-				musicsList.value = newMusics
-				currentPage.value = 2
-			} else {
-				musicsList.value = [...musicsList.value, ...newMusics]
-				currentPage.value++
+			return {
+				...result,
+				items: result.musics.map((music) => ({ ...music, artists: music.artists || [] })),
 			}
-		} catch (error) {
-			console.error('Error loading music:', error)
-			musicsLoadError.value = 'Unable to load music.'
-		} finally {
-			loading.value = false
-		}
-	}
+		},
+	)
 
 	const loadMore = async () => {
 		if (loading.value || !hasMore.value || !isInitialized.value) return
@@ -622,13 +602,7 @@
 		// Only load more items when the scroll position is within 300px of the bottom
 		if (distanceFromBottom > 300) return
 
-		await loadMusics(false)
-	}
-
-	const loadAllMusics = async (): Promise<void> => {
-		while (hasMore.value && !loading.value) {
-			await loadMusics(false)
-		}
+		await loadNext()
 	}
 
 	// Set up infinite scroll with a manual scroll listener
@@ -830,12 +804,11 @@
 		selectedStyles.value = []
 		selectedStylesWithLabel.value = []
 		isMv.value = false
-		loadMusics(true)
 	}
 
 	const toggleOrderDirection = () => {
 		orderDirection.value = orderDirection.value === 'desc' ? 'asc' : 'desc'
-		loadMusics(true)
+		refreshMusics()
 	}
 
 	watch(selectedArtistsWithLabel, (newVal: ArtistMenuItem[]) => {
@@ -851,12 +824,12 @@
 	})
 
 	watch([selectedArtists, selectedYears, selectedStyles, isMv], async () => {
-		await loadMusics(true)
+		await refreshMusics()
 	})
 
 	// Debounced search
 	const debouncedSearch = useDebounceFn(() => {
-		loadMusics(true)
+		refreshMusics()
 	}, 300)
 
 	watch(search, () => {
@@ -876,7 +849,7 @@
 		}
 
 		console.warn('[ranking/music/[id]] After loadRanking - ranking:', ranking.value)
-		await loadMusics(true)
+		await refreshMusics()
 		// Activer the infinite scroll after the premier loading
 		isInitialized.value = true
 	})
