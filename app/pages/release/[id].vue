@@ -129,14 +129,15 @@
 								</h1>
 								<div v-if="release.artists" class="flex items-center gap-2">
 									<NuxtLink
-										:to="`/artist/${release.artists[0]?.id}`"
+										v-if="release.artists[0]?.id"
+										:to="`/artist/${release.artists[0].id}`"
 										class="hover:bg-cb-secondary-950 flex items-center gap-2 rounded-full transition-all duration-300 ease-in-out hover:px-3 hover:py-0.5"
 									>
 										<p class="text-sm font-semibold">
 											{{ release.artists[0]?.name }}
 										</p>
 									</NuxtLink>
-									<p>-</p>
+									<p v-if="release.artists[0]?.id">-</p>
 									<p>{{ release.type }}</p>
 									<p>-</p>
 									<p>{{ formatDate(release.date ?? '') }}</p>

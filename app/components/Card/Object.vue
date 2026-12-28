@@ -37,15 +37,17 @@
 <template>
 	<NuxtLink
 		:to="props.objectLink"
+		prefetch-on="interaction"
 		class="group bg-cb-quaternary-950 shadow-cb-secondary-950 max-w-[10rem] min-w-[10rem] space-y-3 rounded p-4 shadow-xl transition-all duration-500 ease-in-out"
 	>
-		<div class="relative">
+		<div class="relative aspect-square">
 			<div
 				:class="`bg-cb-quinary-900 absolute inset-0 aspect-square w-full object-cover transition-all duration-500 ease-in-out ${
 					props.isArtist ? 'rounded-full' : 'rounded'
 				} ${imageLoaded ? 'opacity-0' : 'opacity-100'}`"
 			></div>
 			<NuxtImg
+				v-if="props.image"
 				:src="props.image"
 				class="shadow-cb-secondary-950 aspect-square w-full object-cover shadow-xl"
 				:class="isArtist ? 'rounded-full' : 'rounded'"

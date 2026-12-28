@@ -1,6 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 
 const ARTIST_ID = 'e15b9f30-e773-40fd-9f3e-c7a7c58eb700'
+const albumWithoutCover = {
+	id: 'album',
+	name: 'Album without cover',
+	type: 'ALBUM',
+	date: '2026-08-29',
+	image: null,
+}
 const artist = {
 	id: ARTIST_ID,
 	name: 'aespa',
@@ -14,7 +21,7 @@ const artist = {
 	general_tags: ['Idol'],
 	members: [],
 	groups: [],
-	releases: [],
+	releases: [albumWithoutCover],
 	companies: [],
 }
 
@@ -142,6 +149,16 @@ async function mockApi(page: Page) {
 			return
 		}
 
+		if (pathname === '/api/releases/album/complete') {
+			await route.fulfill({
+				json: {
+					release: { ...albumWithoutCover, artists: [], musics: [] },
+					suggested_releases: [],
+				},
+			})
+			return
+		}
+
 		if (pathname === '/api/musics/paginated') {
 			await route.fulfill({
 				json: { musics: [], total: 0, page: 1, limit: 36, totalPages: 1 },
@@ -181,6 +198,13 @@ test('opens an artist page from the global search', async ({ page }) => {
 	await expect(
 		page.getByText('Test artist returned by the browser fixture.'),
 	).toBeVisible()
+
+	const album = page.getByRole('link', { name: /Album without cover/ })
+	await expect(album).toHaveAttribute('href', '/release/album')
+	await expect(album.locator('img')).toHaveCount(0)
+	await album.press('Enter')
+	await expect(page.getByRole('heading', { name: 'Album without cover' })).toBeVisible()
+	await expect(page.locator('a[href="/artist/undefined"]')).toHaveCount(0)
 	expect(pageErrors).toEqual([])
 })
 

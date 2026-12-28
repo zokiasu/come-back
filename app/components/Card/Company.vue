@@ -40,7 +40,7 @@
 		class="bg-cb-quinary-900 hover:bg-cb-quinary-800 group relative max-w-44 min-w-44 cursor-pointer overflow-hidden rounded-lg transition-all duration-300 ease-in-out hover:scale-105"
 		:class="{ 'opacity-75': isPast }"
 	>
-		<NuxtLink :to="`/company/${company.id}`" class="block">
+		<NuxtLink :to="`/company/${company.id}`" prefetch-on="interaction" class="block">
 			<div class="aspect-square w-full overflow-hidden">
 				<NuxtImg
 					v-if="company.logo_url"
