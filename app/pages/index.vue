@@ -217,13 +217,13 @@
 
 		const controller = new AbortController()
 		const { signal } = controller
-		// These endpoints allow 30–60 min of browser caching. Revalidate only
-		// on invalidation and keep one network attempt per scheduled refresh.
-		const options = { signal, cache: 'no-cache', retry: 0 } as const
+		// Only news previously bypassed the browser cache. Revalidate it on a
+		// stable URL and preserve normal HTTP caching for the other feeds.
+		const options = { signal, retry: 0 } as const
 		const refreshNewsData = createFeedRefresh(
 			document,
 			signal,
-			() => $fetch('/api/news/latest', options),
+			() => $fetch('/api/news/latest', { ...options, cache: 'no-cache' }),
 			(data) => {
 				comebacks.value = data
 			},
