@@ -14,7 +14,7 @@ const artist = {
 	general_tags: ['Idol'],
 	members: [],
 	groups: [],
-	releases: [],
+	releases: [{ id: 'album', name: 'Album without cover', type: 'ALBUM', image: null }],
 	companies: [],
 }
 
@@ -181,6 +181,10 @@ test('opens an artist page from the global search', async ({ page }) => {
 	await expect(
 		page.getByText('Test artist returned by the browser fixture.'),
 	).toBeVisible()
+
+	const album = page.getByRole('link', { name: /Album without cover/ })
+	await expect(album).toHaveAttribute('href', '/release/album')
+	await expect(album.locator('img')).toHaveCount(0)
 	expect(pageErrors).toEqual([])
 })
 
