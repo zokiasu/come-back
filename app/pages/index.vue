@@ -20,8 +20,6 @@
 		height: number
 	}
 
-	// Force cache-busting refreshes when realtime updates arrive.
-	const refreshTimestamp = ref(Date.now())
 	const fallbackDiscoverMusicImage = '/slider-placeholder.webp'
 	const discoverMusicReloading = ref(false)
 	const discoverMusicReloadError = ref(false)
@@ -93,7 +91,8 @@
 		{ data: musics, pending: musicsFetching, error: musicsError },
 	] = await Promise.all([
 		// The API already returns news sorted by ascending comeback date.
-		useFetch(() => `/api/news/latest?_t=${refreshTimestamp.value}`, {
+		useFetch('/api/news/latest', {
+			cache: 'no-cache',
 			default: () => [],
 			server: true,
 			key: 'news-latest',
@@ -216,15 +215,19 @@
 	onMounted(() => {
 		const supabase = useSupabaseClient()
 
-		// Use $fetch here to bypass the cached useFetch response.
-		const refreshNewsData = async () => {
-			try {
-				const freshData = await $fetch(`/api/news/latest?_t=${Date.now()}`)
-				comebacks.value = freshData // Already sorted by the API
-			} catch (error) {
-				console.error('Error refreshing news:', error)
-			}
-		}
+		const controller = new AbortController()
+		const { signal } = controller
+		// These endpoints allow 30–60 min of browser caching. Revalidate only
+		// on invalidation and keep one network attempt per scheduled refresh.
+		const options = { signal, cache: 'no-cache', retry: 0 } as const
+		const refreshNewsData = createFeedRefresh(
+			document,
+			signal,
+			() => $fetch('/api/news/latest', options),
+			(data) => {
+				comebacks.value = data
+			},
+		)
 
 		// Listen to both news rows and artist junction inserts.
 		const newsChannel = supabase
@@ -258,19 +261,17 @@
 					schema: 'public',
 					table: 'releases',
 				},
-				async (_payload) => {
-					try {
-						const freshData = await $fetch('/api/releases/latest', {
-							query: { limit: 8 },
-						})
+				createFeedRefresh(
+					document,
+					signal,
+					() => $fetch('/api/releases/latest', { ...options, query: { limit: 8 } }),
+					(freshData) => {
 						releases.value = freshData.sort(
 							(a, b) =>
 								new Date(b.date || '').getTime() - new Date(a.date || '').getTime(),
 						)
-					} catch (error) {
-						console.error('Error refreshing releases:', error)
-					}
-				},
+					},
+				),
 			)
 			.subscribe()
 
@@ -283,20 +284,18 @@
 					schema: 'public',
 					table: 'artists',
 				},
-				async (_payload) => {
-					try {
-						const freshData = await $fetch('/api/artists/latest', {
-							query: { limit: 8 },
-						})
+				createFeedRefresh(
+					document,
+					signal,
+					() => $fetch('/api/artists/latest', { ...options, query: { limit: 8 } }),
+					(freshData) => {
 						artists.value = freshData.sort(
 							(a, b) =>
 								new Date(b.created_at || '').getTime() -
 								new Date(a.created_at || '').getTime(),
 						)
-					} catch (error) {
-						console.error('Error refreshing artists:', error)
-					}
-				},
+					},
+				),
 			)
 			.subscribe()
 
@@ -309,22 +308,20 @@
 					schema: 'public',
 					table: 'musics',
 				},
-				async (_payload) => {
-					try {
-						const freshData = await $fetch('/api/musics/latest-mvs', {
-							query: { limit: 14 },
-						})
+				createFeedRefresh(
+					document,
+					signal,
+					() => $fetch('/api/musics/latest-mvs', { ...options, query: { limit: 14 } }),
+					(freshData) => {
 						mvs.value = freshData
-					} catch (error) {
-						console.error('Error refreshing MVs:', error)
-					}
-					// Keep random discovery tracks static until the user refreshes them manually.
-				},
+					},
+				),
 			)
 			.subscribe()
 
 		// Clean up realtime subscriptions on unmount.
 		onUnmounted(() => {
+			controller.abort()
 			newsChannel.unsubscribe()
 			releasesChannel.unsubscribe()
 			artistsChannel.unsubscribe()
