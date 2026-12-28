@@ -106,11 +106,18 @@
 		<div v-if="isLoading && companies.length > 0" class="py-4 text-center">
 			Loading...
 		</div>
-		<div v-if="!hasMore && companies.length > 0" class="py-4 text-center text-gray-400">
+		<div v-if="failed" role="alert" class="py-4 text-center">
+			Unable to load companies.
+			<UButton variant="outline" @click="retry">Retry</UButton>
+		</div>
+		<div
+			v-else-if="!isLoading && !hasMore && companies.length > 0"
+			class="py-4 text-center text-gray-400"
+		>
 			All companies are displayed.
 		</div>
 		<div
-			v-if="!isLoading && companies.length === 0"
+			v-else-if="!isLoading && companies.length === 0"
 			class="py-8 text-center text-gray-400"
 		>
 			No companies found.
@@ -121,80 +128,60 @@
 <script setup lang="ts">
 	import { ref, watch, onMounted, computed } from 'vue'
 	import { useSupabaseCompanies } from '@/composables/Supabase/useSupabaseCompanies'
-	import { useInfiniteScroll } from '@vueuse/core'
-	import type { Company } from '~/types'
+	import { defaultWindow, useDebounceFn, useInfiniteScroll } from '@vueuse/core'
 
 	const { getAllCompanies, companyTypes } = useSupabaseCompanies()
 
-	const companies = ref<Company[]>([])
 	const search = ref('')
-	const page = ref(1)
-	const limit = ref(24)
-	const isLoading = ref(false)
-	const hasMore = ref(true)
-	const totalCompanies = ref(0)
 
 	const selectedType = ref<string | null>(null)
 
 	// State for filter expansion
 	const filtersExpanded = ref(false)
 
-	// Verification status options
-
-	const fetchCompanies = async (reset = false) => {
-		if (isLoading.value || (!hasMore.value && !reset)) return
-		isLoading.value = true
-
-		const currentPage = reset ? 1 : page.value
-		const offset = (currentPage - 1) * limit.value
-
-		try {
+	const limit = 24
+	const {
+		items: companies,
+		total: totalCompanies,
+		loading: isLoading,
+		failed,
+		hasMore,
+		refresh,
+		loadNext,
+		retry,
+	} = useCatalogPagination(
+		() => JSON.stringify([search.value, selectedType.value]),
+		async (page) => {
 			const result = await getAllCompanies({
 				search: search.value || undefined,
 				type: selectedType.value || undefined,
-				limit: limit.value,
-				offset: offset,
+				limit,
+				offset: (page - 1) * limit,
 				orderBy: 'name',
 				orderDirection: 'asc',
+				manualRetry: true,
 			})
-
-			if (reset) {
-				companies.value = result.companies
-				page.value = 1
-			} else {
-				companies.value = [...companies.value, ...result.companies]
-			}
-
-			totalCompanies.value = result.total
-			hasMore.value = result.companies.length === limit.value
-		} catch (error) {
-			console.error('Error fetching companies:', error)
-		} finally {
-			isLoading.value = false
-		}
-	}
-
-	// Watch for filter changes
-	watch([search, selectedType], () => {
-		page.value = 1
-		hasMore.value = true
-		fetchCompanies(true)
+			return { ...result, items: result.companies }
+		},
+	)
+	const debouncedSearch = useDebounceFn(refresh, 300)
+	watch(search, () => {
+		debouncedSearch()
 	})
-
-	const loadMore = async () => {
-		if (isLoading.value || !hasMore.value) return
-		page.value++
-		await fetchCompanies()
-	}
-
-	onMounted(async () => {
-		await fetchCompanies(true)
+	watch(selectedType, () => {
+		void refresh()
 	})
-
-	useInfiniteScroll(window, loadMore, {
-		distance: 200,
-		canLoadMore: () => hasMore.value && !isLoading.value,
-	})
+	onMounted(() => refresh())
+	useInfiniteScroll(
+		defaultWindow,
+		async () => {
+			await loadNext()
+		},
+		{
+			distance: 200,
+			canLoadMore: () => hasMore.value && !isLoading.value,
+		},
+	)
 
 	// Computed to check if there are active filters
 	const hasActiveFilters = computed(() => {
