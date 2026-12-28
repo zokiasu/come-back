@@ -102,6 +102,7 @@ export function useSupabaseMusic() {
 			orderBy?: keyof Music
 			orderDirection?: 'asc' | 'desc'
 			ismv?: boolean
+			manualRetry?: boolean
 		},
 	) => {
 		try {
@@ -151,6 +152,7 @@ export function useSupabaseMusic() {
 
 			// Call the optimized API endpoint
 			const result = await $fetch<MusicsPageResponse>('/api/musics/paginated', {
+				...(options?.manualRetry ? { retry: 0 } : {}),
 				params,
 				headers: params.verified === 'true' ? undefined : requireAuthHeaders(),
 			})

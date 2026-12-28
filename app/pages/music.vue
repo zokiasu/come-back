@@ -238,10 +238,10 @@
 				</div>
 
 				<div
-					v-if="!loading && musicsList.length > 0 && musicsList.length < totalMusics"
+					v-if="!loading && hasMore && musicsList.length > 0"
 					class="flex justify-center gap-2 py-4"
 				>
-					<UButton color="primary" variant="outline" @click="loadMusics(false)">
+					<UButton color="primary" variant="outline" @click="loadNext()">
 						Load more
 					</UButton>
 					<UButton color="neutral" variant="ghost" @click="loadAllMusics">
@@ -251,9 +251,11 @@
 
 				<p
 					v-if="!loading && musicsLoadError"
+					role="alert"
 					class="bg-cb-quaternary-950 w-full rounded p-5 text-center text-sm text-red-300"
 				>
-					{{ musicsLoadError }}
+					Unable to load music.
+					<UButton variant="outline" @click="retry">Retry</UButton>
 				</p>
 
 				<p
@@ -306,19 +308,11 @@
 	const isMv = ref(false)
 	const orderDirection = ref<'asc' | 'desc'>('desc')
 
-	const currentPage = ref(1)
-	const totalPages = ref(1)
-	const totalMusics = ref(0)
-	const limit = 30
-	const loading = ref(false)
-	const firstLoad = ref(true)
 	const isInitialized = ref(false)
 	const isApplyingFilterState = ref(false)
 	const isReady = ref(false)
 	const lastSyncedQuery = ref('')
 	const lastArtistsRequestKey = ref('')
-	const lastMusicsRequestKey = ref('')
-	const musicsLoadError = ref<string | null>(null)
 	const showAdvancedFilters = ref(false)
 	const artistsLoading = ref(false)
 	const mvPreview = ref<{ videoId: string; title: string } | null>(null)
@@ -330,12 +324,9 @@
 	})
 
 	const artistsList = ref<Artist[]>([])
-	const musicsList = ref<MusicCatalogItem[]>([])
 
 	const oldestYear = ref<number | null>(null)
 	const newestYear = ref<number | null>(null)
-
-	const hasMore = computed(() => currentPage.value <= totalPages.value)
 
 	const FALLBACK_FIRST_YEAR = 2020
 	const availableYears = computed(() => {
@@ -539,21 +530,6 @@
 				.join(','),
 		})
 
-	const buildMusicRequestKey = (page: number) =>
-		stringifyMusicQuery({
-			page: String(page),
-			search: search.value.trim(),
-			artistIds: [...selectedArtists.value]
-				.sort((left, right) => left.localeCompare(right))
-				.join(','),
-			years: [...selectedYears.value].sort((left, right) => left - right).join(','),
-			styles: [...selectedStyles.value]
-				.sort((left, right) => left.localeCompare(right))
-				.join(','),
-			orderDirection: orderDirection.value,
-			ismv: isMv.value ? 'true' : '',
-		})
-
 	const syncSelectedLabelsFromValues = () => {
 		const knownArtists = new Map<string, ArtistMenuItem>()
 
@@ -639,11 +615,11 @@
 
 	const refreshMusicPage = async (options?: { reloadArtists?: boolean }) => {
 		if (options?.reloadArtists === false) {
-			await loadMusics(true)
+			await refreshMusics()
 			return
 		}
 
-		await Promise.all([loadAvailableArtists(), loadMusics(true)])
+		await Promise.all([loadAvailableArtists(), refreshMusics()])
 	}
 
 	const runFilterBatch = async (
@@ -659,38 +635,9 @@
 		await refreshMusicPage(options)
 	}
 
-	let musicRequestVersion = 0
-
-	const loadMusics = async (
-		isFirstCall = false,
-		options?: { force?: boolean },
-	): Promise<void> => {
-		if (loading.value && !isFirstCall) return
-
-		const requestKey = buildMusicRequestKey(isFirstCall ? 1 : currentPage.value)
-		if (
-			isFirstCall &&
-			!options?.force &&
-			requestKey === lastMusicsRequestKey.value &&
-			musicsList.value.length > 0
-		) {
-			return
-		}
-
-		const requestVersion = ++musicRequestVersion
-		loading.value = true
-		musicsLoadError.value = null
-
-		try {
-			if (isFirstCall) {
-				currentPage.value = 1
-				musicsList.value = []
-				firstLoad.value = true
-			} else {
-				firstLoad.value = false
-			}
-
-			const result = await getMusicsByPage(currentPage.value, limit, {
+	const musicFilters = computed(
+		() =>
+			({
 				search: search.value || undefined,
 				artistIds: selectedArtists.value.length > 0 ? selectedArtists.value : undefined,
 				years: selectedYears.value.length > 0 ? selectedYears.value : undefined,
@@ -698,41 +645,32 @@
 				orderBy: 'date',
 				orderDirection: orderDirection.value,
 				ismv: isMv.value === true ? true : undefined,
+			}) as const,
+	)
+	const {
+		items: musicsList,
+		total: totalMusics,
+		loading,
+		failed: musicsLoadError,
+		firstLoad,
+		hasMore,
+		refresh: refreshMusics,
+		loadNext,
+		loadAll: loadAllMusics,
+		retry,
+	} = useCatalogPagination(
+		() => JSON.stringify(musicFilters.value),
+		async (page) => {
+			const result = await getMusicsByPage(page, 30, {
+				...musicFilters.value,
+				manualRetry: true,
 			})
-
-			// A filter change supersedes any page that was already loading.
-			if (requestVersion !== musicRequestVersion) return
-
-			totalMusics.value = result.total
-			totalPages.value = result.totalPages
-
-			const newMusics = result.musics.map((music) => ({
-				...music,
-				artists: music.artists || [],
-			}))
-
-			if (isFirstCall) {
-				musicsList.value = Array.from(
-					new Map(newMusics.map((music) => [music.id, music])).values(),
-				)
-				lastMusicsRequestKey.value = requestKey
-				currentPage.value = 2
-			} else {
-				musicsList.value = Array.from(
-					new Map(
-						[...musicsList.value, ...newMusics].map((music) => [music.id, music]),
-					).values(),
-				)
-				currentPage.value++
+			return {
+				...result,
+				items: result.musics.map((music) => ({ ...music, artists: music.artists || [] })),
 			}
-		} catch (error) {
-			if (requestVersion !== musicRequestVersion) return
-			console.error('Error loading music:', error)
-			musicsLoadError.value = 'Unable to load music.'
-		} finally {
-			if (requestVersion === musicRequestVersion) loading.value = false
-		}
-	}
+		},
+	)
 
 	const loadMore = async () => {
 		if (loading.value || !hasMore.value || !isInitialized.value) return
@@ -745,13 +683,7 @@
 
 		if (distanceFromBottom > 300) return
 
-		await loadMusics(false)
-	}
-
-	const loadAllMusics = async (): Promise<void> => {
-		while (hasMore.value && !loading.value) {
-			await loadMusics(false)
-		}
+		await loadNext()
 	}
 
 	onMounted(() => {
@@ -938,7 +870,7 @@
 		lastSyncedQuery.value = stringifyMusicQuery(normalizeMusicQuery(route.query))
 
 		void loadYearRange()
-		await Promise.all([loadAvailableArtists(), loadMusics(true)])
+		await Promise.all([loadAvailableArtists(), refreshMusics()])
 		isInitialized.value = true
 		isReady.value = true
 		await updateUrlFromFilters()
