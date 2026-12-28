@@ -21,6 +21,22 @@ interface PushPayload {
 precacheAndRoute(self.__WB_MANIFEST)
 cleanupOutdatedCaches()
 
+// Only fingerprinted Nuxt bundles, never API responses, payloads or navigations.
+registerRoute(
+	({ sameOrigin, url, request }) =>
+		sameOrigin &&
+		request.mode !== 'navigate' &&
+		!url.search &&
+		/^\/_nuxt\/(?:[\w-]{8}\.js|[\w.-]+\.[\w-]{8}\.css)$/.test(url.pathname),
+	new CacheFirst({
+		cacheName: 'nuxt-bundles',
+		plugins: [
+			new CacheableResponsePlugin({ statuses: [200] }),
+			new ExpirationPlugin({ maxEntries: 160 }),
+		],
+	}),
+)
+
 // Runtime caching — Google user content images
 registerRoute(
 	({ url }) => /^https:\/\/lh3\.googleusercontent\.com\/.*/i.test(url.href),
